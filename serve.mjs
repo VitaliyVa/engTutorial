@@ -2,11 +2,12 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 const files =
-  /^\/((index|tidewords)\.html|(style|life)\.css|(course|game|sea|story|life|world)\.js|vendor\/[\w.-]+\.(js|woff2|txt))$/;
+  /^\/((index|tidewords)\.html|(style|life)\.css|(course|game|sea|story|life|world|speech|journey|checks|missions|lexicon)\.js|audio\/[0-9-]+\.mp3|vendor\/[\w.-]+\.(js|woff2|txt))$/;
 const types = {
   html: "text/html",
   css: "text/css",
   js: "text/javascript",
+  mp3: "audio/mpeg",
   woff2: "font/woff2",
   txt: "text/plain",
 };

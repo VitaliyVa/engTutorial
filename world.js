@@ -756,6 +756,7 @@ export function createWorld(onTap) {
     resize();
   }
   function hold(id) {
+    if (held) held.visible = false;
     held = targets[id];
     placed[id].visible = false;
     hero.body.add(held);
@@ -808,7 +809,7 @@ export function createWorld(onTap) {
     let hit = null,
       best = Infinity;
     for (let [id, a] of Object.entries(targets)) {
-      if (id !== "npc" && a.parent !== root) continue;
+      if (!a.visible || (id !== "npc" && a.parent !== root)) continue;
       let bounds = new T.Box3().setFromObject(a),
         center = bounds.getCenter(new T.Vector3()),
         [x, y] = screen(center),
@@ -929,6 +930,10 @@ export function createWorld(onTap) {
   }
   return {
     load,
+    collect(id) {
+      targets[id].visible = false;
+      placed[id].visible = false;
+    },
     hint,
     hold,
     give,

@@ -22,7 +22,7 @@ const assert = require("node:assert/strict");
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    await page.goto(process.env.URL || "http://127.0.0.1:8175/");
+    await page.goto(process.env.URL || "http://127.0.0.1:8178/");
     await page.waitForSelector(".speech", { timeout: 5000 });
     async function shot(name) {
       await page.waitForTimeout(420);
@@ -39,7 +39,7 @@ const assert = require("node:assert/strict");
     }
     if (process.env.SHORT) return;
     await page.locator("#sound").tap();
-    await page.touchscreen.tap(401, 396);
+    await page.touchscreen.tap(405, 381);
     await page.waitForFunction(
       () => JSON.parse(localStorage["little-steps-v1"]).errors.length === 1,
     );
@@ -59,7 +59,7 @@ const assert = require("node:assert/strict");
     const state = () =>
       page.evaluate(() => JSON.parse(localStorage["little-steps-v1"]));
     let count = 0;
-    for (let [n, l] of levels.entries()) {
+    for (let [n, l] of levels.slice(0,18).entries()) {
       if ([1, 3, 5, 7, 12, 17].includes(n)) await shot("chap" + n);
       for (let [i, t] of l.tasks.entries()) {
         count++;

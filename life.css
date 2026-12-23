@@ -454,3 +454,78 @@ header,
   font-size: 14px;
   min-height: 44px;
 }
+.speakBtn {
+  min-height: 44px;
+  background: #ece5ff;
+  color: #583991;
+  font-size: 15px;
+  padding: 8px 14px;
+  box-shadow: none;
+}
+.reading {
+  font-size: 20px;
+}
+.sample,
+.passage {
+  font-size: 20px;
+  line-height: 1.55;
+}
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+}
+.tiles button {
+  font-size: 16px;
+  min-height: 44px;
+  padding: 7px 13px;
+}
+.selectedWords {
+  background: #e2f1e7;
+  min-height: 58px;
+  padding: 7px;
+  border-radius: 16px;
+  margin-top: 8px;
+}
+.list button.bad {
+  background: #ffd4bd;
+}
+audio {
+  max-width: 100%;
+}
+@media (max-width: 500px) {
+  .meter {
+    gap: 2px;
+  }
+  .meter i {
+    width: 7px;
+  }
+  .speakBtn {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+  .top .label {
+    max-width: 38%;
+  }
+  .guide {
+    flex-wrap: wrap;
+  }
+}
+.pairs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.pairs button {
+  min-height: 74px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.pairs .chosen {
+  background: #b4edcf;
+  color: #225f52;
+}
+.pairs .bad {
+  background: #ffc9a7;
+}

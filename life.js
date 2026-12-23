@@ -1,5 +1,8 @@
 import { levels, words, chapters } from "./story.js";
 import { createWorld } from "./world.js";
+import { checks } from "./checks.js";
+import { lexicon } from "./lexicon.js";
+import { practice, stopPractice, tokens } from "./speech.js";
 const $ = (q) => document.querySelector(q),
   panel = $("#panel"),
   dialog = $("dialog"),
@@ -46,9 +49,11 @@ const key = "little-steps-v1";
 const ageText = (age) =>
   age +
   " " +
-  (age === 3 || age === 4 || age === 22 || age === 23 || age === 24
-    ? "роки"
-    : "років");
+  (age % 10 === 1 && age !== 11
+    ? "рік"
+    : age % 10 >= 2 && age % 10 <= 4 && !(age >= 12 && age <= 14)
+      ? "роки"
+      : "років");
 const translations = [
   ["Якого він кольору?", "Готовий ще погратися?"],
   ["Хочеш молока?", "Що б ти хотів на сніданок?"],
@@ -73,7 +78,7 @@ function meaning() {
   let index = level.tasks
     .filter((t) => t.id === "?" || t.id === "*")
     .indexOf(task);
-  return translations[data.n][index] || task.ua;
+  return task.translation || translations[data.n]?.[index] || task.ua;
 }
 let data = {
     n: 0,
@@ -86,10 +91,19 @@ let data = {
     listen: false,
     errors: [],
     scores: {},
+    writing: {},
+    oral: {},
+    schedule: {},
+    assessments: {},
+    progress: {},
   },
   stored = true;
 try {
   Object.assign(data, JSON.parse(localStorage.getItem(key)) || {});
+  if (!data.version) {
+    for (let i = 0; i < data.unlocked; i++) data.scores[i] = true;
+    data.version = 2;
+  }
 } catch {
   stored = false;
 }
@@ -114,8 +128,32 @@ function toast(msg, duration = 2600) {
   $("#toast").textContent = msg;
   toastTimer = setTimeout(() => ($("#toast").textContent = ""), duration);
 }
+const player = new Audio();
+function silence() {
+  player.pause();
+  window.speechSynthesis?.cancel();
+}
+function playClip(id, slow = false) {
+  silence();
+  player.src = "audio/" + id + ".mp3";
+  player.playbackRate = slow ? 0.74 : 1;
+  player.play().catch((e) => {
+    if (e.name !== "AbortError") toast("Натисни динамік для відтворення.");
+  });
+}
 function speak(en, slow = false, manual = false) {
   if ((!unlockedAudio && !manual) || (data.mute && !manual)) return;
+  silence();
+  let n = data.n;
+  const find = (v) =>
+    v.tasks.findIndex(
+      (t) =>
+        (t.en === en ||
+          (t.id === "gap" && t.en.replace("___", t.answers[0]) === en)) &&
+        !["build", "talk", "essay"].includes(t.id),
+    );
+  if (find(level) < 0) n = levels.findIndex((v) => find(v) >= 0);
+  if (n >= 0) return playClip(n + "-" + find(levels[n]), slow);
   if (!window.speechSynthesis) {
     if (manual) toast("Озвучення недоступне. Натисни лампочку для тексту.");
     return;
@@ -123,6 +161,13 @@ function speak(en, slow = false, manual = false) {
   speechSynthesis.cancel();
   voice = new SpeechSynthesisUtterance(en);
   voice.lang = "en-GB";
+  const english = speechSynthesis
+    .getVoices()
+    .filter((v) => v.lang.startsWith("en"));
+  const preferred = english.find((v) =>
+    /Daniel|Oliver|George|Arthur|Aaron|Ryan|Alex\b|David/i.test(v.name),
+  );
+  if (preferred) voice.voice = preferred;
   voice.rate = slow ? 0.62 : data.n < 6 ? 0.83 : 0.94;
   voice.onerror = (e) => {
     if (!["interrupted", "canceled"].includes(e.error))
@@ -164,7 +209,7 @@ function showPhotos(p) {
 $("#sound").onclick = () => {
   data.mute = !data.mute;
   if (data.mute) {
-    window.speechSynthesis?.cancel();
+    silence();
     data.listen = false;
   } else speak(task?.en || "Hello!", false, true);
   save();
@@ -172,14 +217,16 @@ $("#sound").onclick = () => {
   if (!busy && task) render();
 };
 function close() {
+  stopPractice();
   dialog.close();
-  window.speechSynthesis?.cancel();
+  silence();
   world?.pause(false);
 }
 function open(title, sub) {
   if (busy) return false;
+  stopPractice();
   world?.pause(true);
-  window.speechSynthesis?.cancel();
+  silence();
   toast("");
   article.innerHTML =
     '<div class="top"><div><small>' +
@@ -200,8 +247,17 @@ dialog.onclick = (e) => {
   if (e.target === dialog) close();
 };
 $("#chapters").onclick = () => {
-  if (!open("Історія Алекса", "Little Steps · " + data.unlocked + " / 18"))
+  if (
+    !open(
+      "Історія Алекса",
+      "Little Steps · " +
+        Object.keys(data.scores).length +
+        " / " +
+        levels.length,
+    )
+  )
     return;
+  button(article, "Мій курс · A1 → B2", dashboard, "wide purple");
   el(
     article,
     "p",
@@ -212,14 +268,18 @@ $("#chapters").onclick = () => {
     if (i % 3 === 0) el(list, "h2", chapters[v.chapter]);
     let b = button(
       list,
-      (i < data.unlocked ? "✓ " : "") + v.age + " р. · " + v.title,
+      (data.scores[i] ? "✓ " : "") + v.age + " р. · " + v.title,
       () => {
         close();
-        if (i !== data.n) start(i, 0);
+        if (i !== data.n || !task) start(i, data.progress[i] || 0);
       },
       "wide " + (i === data.n ? "active" : ""),
     );
-    b.disabled = i > data.unlocked;
+    b.disabled =
+      !data.scores[i] &&
+      !data.scores[i - 1] &&
+      ![0, 6, 12, 18, 30].includes(i) &&
+      !data.progress[i];
   });
   el(article, "a", "Попередня гра Tidewords", "wide").href = "tidewords.html";
 };
@@ -242,7 +302,16 @@ $("#bag").onclick = () => {
   if (!open("Мій рюкзак", Object.keys(data.known).length + " слів і фраз"))
     return;
   el(article, "h2", level.title);
+  button(article, "Мій курс · A1 → B2", dashboard, "wide purple");
   el(article, "div", level.rule, "summary");
+  button(
+    article,
+    "Слова епізоду · 4 пари",
+    () => matchWords(data.n),
+    "wide lilac",
+  );
+  for (let [word, translation] of lexicon[data.n])
+    row(article, word, translation);
   button(
     article,
     data.listen ? "Аудіювання · увімкнено" : "Аудіювання · вимкнено",
@@ -337,6 +406,8 @@ function restore() {
   }
 }
 function start(n, pos) {
+  packed = 0;
+  if (level && task) data.progress[data.n] = data.pos;
   $("#frame")?.remove();
   clearTimeout(timer);
   busy = false;
@@ -347,13 +418,13 @@ function start(n, pos) {
   document.body.style.setProperty(
     "--top",
     ["#ffebc5", "#c1eff6", "#ffe9b8", "#d9e8ff", "#bde3ed", "#ffe0c5"][
-      level.chapter
+      level.chapter % 6
     ],
   );
   document.body.style.setProperty(
     "--bottom",
     ["#efbcca", "#97d4cc", "#f3ac96", "#bdc1ed", "#bab3e4", "#e4aecf"][
-      level.chapter
+      level.chapter % 6
     ],
   );
   world?.hint(null);
@@ -366,14 +437,17 @@ function next() {
   busy = false;
   shown = false;
   task = level.tasks[data.pos];
+  if (task?.id === "pack") world?.load(level, data.n);
   if (!task) {
     finish();
     return;
   }
   render();
-  speak(task.en);
+  if (!["build", "essay", "gap"].includes(task.id)) speak(task.en);
 }
+let packed = 0;
 function target() {
+  if (task.id === "pack") return task.answers[packed];
   return task.id === ">" ? "npc" : words[task.id] ? task.id : null;
 }
 function reveal() {
@@ -409,13 +483,22 @@ function render() {
     panel,
     "div",
     '<b class="label">' +
-      (task.id === "=" ? "Повідомлення" : level.name) +
+      (task.id === "=" ? "Повідомлення" : task.id === "build" ? "Алекс" : level.name) +
       '</b><span class="meter">' +
       level.tasks
         .map((_, i) => '<i class="' + (i <= data.pos ? "fill" : "") + '"></i>')
         .join("") +
       "</span>",
     "top",
+  );
+  button(
+    top,
+    "Вимова",
+    () =>
+      pronounce(
+        task.id === "gap" ? task.en.replace("___", task.answers[0]) : task.en,
+      ),
+    "speakBtn",
   );
   let line = el(panel, "div", "", "line");
   button(
@@ -425,7 +508,18 @@ function render() {
     "square purple",
     "Слухати",
   );
-  el(line, "div", data.listen && !shown ? "Слухай уважно…" : task.en, "speech");
+  el(
+    line,
+    "div",
+    (task.id === "ear" ||
+      (data.listen && !["read", "gap", "essay", "build"].includes(task.id))) &&
+      !shown
+      ? "Слухай уважно…"
+      : task.id === "build"
+        ? "Збери відповідь"
+        : task.en,
+    "speech",
+  );
   button(line, icon("hint"), reveal, "square lilac", "Підказка");
   let id = target();
   let tip = el(
@@ -441,6 +535,7 @@ function render() {
     "tip",
   );
   if (shown) reveal();
+  if (advanced(tip)) return;
   if (id && !world) {
     let options = el(panel, "div", "", "answers");
     for (let k of [...level.items, "npc"])
@@ -544,18 +639,60 @@ function render() {
     for (let a of shuffle(task.answers))
       button(row, a, (e) => {
         if (busy) return;
-        speak(a);
+        if (!task.follow) speak(a);
         if (task.id === "*" || a === task.answers[0]) {
           if (task.id === "*") data.choices[data.n] = a;
-          success(a);
+          if (task.follow) {
+            const j = task.answers.indexOf(a);
+            const clip = data.n + "-" + data.pos + "-" + j;
+            panel.innerHTML = "";
+            el(panel, "small", "Алекс · " + a);
+            el(panel, "p", level.name + " · " + task.follow[j], "speech");
+            let r = el(panel, "div", "", "answers");
+            button(
+              r,
+              icon("sound"),
+              () => playClip(clip),
+              "lilac",
+              "Прослухати відповідь",
+            );
+            button(r, "Далі", () => success(a), "purple");
+            if (!data.mute) playClip(clip);
+          } else success(a);
         } else {
           e.currentTarget.classList.add("bad");
           mistake();
           tip.textContent = task.ua + " · Спробуй ще раз.";
         }
       });
+    if (task.id !== "%")
+      button(
+        panel,
+        "Відповісти голосом",
+        () => {
+          if (!open("Скажи свою репліку", "Діалог · " + level.name)) return;
+          el(article, "p", task.en);
+          el(
+            article,
+            "small",
+            "Обери фразу для тренування. Після розпізнавання можна передати відповідь персонажу.",
+          );
+          for (const answer of row.children)
+            button(
+              article,
+              answer.textContent,
+              () =>
+                pronounce(answer.textContent, () => {
+                  close();
+                  answer.click();
+                }),
+              "wide lilac",
+            );
+        },
+        "wide lilac voiceReply",
+      );
   }
-  if (task.id === "=") {
+  if (task.id === "=" || task.id === "ear") {
     let form = el(
       panel,
       "form",
@@ -567,7 +704,14 @@ function render() {
       e.preventDefault();
       if (busy) return;
       let raw = form.firstChild.value;
-      if (task.answers.some((a) => norm(a) === norm(raw))) {
+      if (
+        task.answers.some(
+          (a) =>
+            norm(a) === norm(raw) ||
+            (!/[^a-zA-Z0-9’‘'\s.,?!-]/.test(raw) &&
+              tokens(a).join(" ") === tokens(raw).join(" ")),
+        )
+      ) {
         speak(raw);
         success(task.answers[0]);
       } else {
@@ -589,6 +733,25 @@ function norm(s) {
 }
 function interact(id) {
   if (!task || busy || dialog.open) return;
+  if (task.id === "pack") {
+    if (id !== target()) {
+      mistake();
+      toast(
+        "Перевір послідовність · " + (words[id]?.split("|")[0] || level.name),
+      );
+      return;
+    }
+    world?.collect(id);
+    if (++packed === task.answers.length) {
+      packed = 0;
+      success("Усе на місці!");
+      return;
+    }
+    world?.hint(shown ? target() : null);
+    $(".tip").textContent = "1 / 2 · Тепер другий предмет";
+    if (!world) render();
+    return;
+  }
   if (id === target()) {
     if (id === "npc") {
       world?.give(
@@ -620,7 +783,9 @@ function success(answer) {
   world?.hint(null);
   world?.pause(true);
   toast("");
-  data.known[task.en] = meaning();
+  if (!["essay", "gap"].includes(task.id)) data.known[task.en] = meaning();
+  if (task.id === "ear" || task.id === "=")
+    data.schedule[data.n] = { step: 0, due: Date.now() + 86400000 };
   data.pos++;
   save();
   panel.style.minHeight = panel.offsetHeight + "px";
@@ -637,6 +802,8 @@ function success(answer) {
   }, 1150);
 }
 function finish() {
+  delete data.progress[data.n];
+  data.scores[data.n] = true;
   data.unlocked = Math.max(data.unlocked, data.n + 1);
   save();
   world?.hint(null);
@@ -685,11 +852,12 @@ function finish() {
     "</p>";
   button(
     panel,
-    (data.n === 17
+    (data.n === levels.length - 1
       ? "Завершити історію"
       : "Далі · " + levels[data.n + 1].title) + icon("arrow"),
     () => {
-      if (data.n < 17) start(data.n + 1, 0);
+      if (data.n < levels.length - 1)
+        start(data.n + 1, data.progress[data.n + 1] || 0);
       else album();
     },
     "wide purple",
@@ -697,7 +865,10 @@ function finish() {
   button(panel, "Записати спогад", album, "wide lilac");
 }
 function album() {
-  open(data.n === 17 ? "Альбом життя" : "Мій спогад", level.title);
+  open(
+    data.n === levels.length - 1 ? "Альбом життя" : "Мій спогад",
+    level.title,
+  );
   if (data.choices[data.n]) el(article, "div", data.choices[data.n], "summary");
   showPhotos(article);
   el(
@@ -715,7 +886,7 @@ function album() {
     save();
   };
   button(article, "Зберегти", close, "wide purple");
-  if (data.n === 17) {
+  if (data.n === levels.length - 1) {
     el(article, "h2", "Твої рішення");
     for (let [n, a] of Object.entries(data.choices))
       el(article, "p", levels[n].title + " · " + a);
@@ -726,6 +897,449 @@ try {
 } catch (err) {
   console.warn(err);
   toast("3D недоступне. Увімкнено текстове керування.");
+}
+function pronounce(phrase, reply) {
+  practice({
+    open,
+    button,
+    el,
+    article,
+    phrase,
+    silence,
+    play: (slow) => speak(phrase, slow, true),
+    save: (matched) => {
+      data.oral[phrase] = {
+        matched,
+        tries: (data.oral[phrase]?.tries || 0) + 1,
+      };
+      save();
+      article.querySelector(".sendVoice")?.remove();
+      if (matched && reply)
+        button(article, "Передати відповідь", reply, "wide purple sendVoice");
+    },
+  });
+}
+function advanced(tip) {
+  let { id, en, answers, ua } = task;
+  if (!level.band) return false;
+  if (id === "pack") {
+    if (!shown)
+      tip.textContent =
+        "Збери дві речі у вказаному порядку · " + packed + " / 2";
+    return false;
+  }
+  if (id === "ear") {
+    tip.textContent = "Запиши почуту фразу. Лампочка відкриває текст.";
+    return false;
+  }
+  if (id === "read" || id === "gap") {
+    let speech = $(".speech");
+    speech.classList.add("reading");
+    if (id === "read") {
+      speech.textContent = "Прочитай і зроби висновок";
+      let read = button(
+        panel,
+        "Відкрити текст",
+        () => {
+          if (!open("Робота з текстом", level.band + " · " + level.title))
+            return;
+          el(article, "p", en, "passage");
+          button(article, "Прослухати", () => speak(en, false, true), "lilac");
+          el(article, "h2", ua);
+          let row = el(article, "div", "", "list");
+          for (let answer of shuffle(answers))
+            button(
+              row,
+              answer,
+              (e) => {
+                if (answer !== answers[0]) {
+                  e.currentTarget.classList.add("bad");
+                  mistake();
+                  return;
+                }
+                close();
+                success(answer);
+              },
+              "wide lilac",
+            );
+        },
+        "wide purple",
+      );
+    } else {
+      let row = el(panel, "div", "", "answers");
+      for (let answer of shuffle(answers))
+        button(row, answer, (e) => {
+          if (answer !== answers[0]) {
+            mistake();
+            tip.textContent = level.rule;
+            e.currentTarget.classList.add("bad");
+            return;
+          }
+          success(en.replace("___", answer));
+        });
+    }
+    return true;
+  }
+  if (id === "build") {
+    let tray = el(panel, "div", "", "tiles selectedWords"),
+      pool = el(panel, "div", "", "tiles");
+    let check = button(
+      panel,
+      "Перевірити",
+      () => {
+        let actual = Array.from(tray.children, (b) => b.textContent).join(" ");
+        if (norm(actual) === norm(en)) success(en);
+        else {
+          mistake();
+          tip.textContent =
+            "Зміни порядок слів. Торкнися слова, щоб повернути його вниз.";
+        }
+      },
+      "wide purple",
+    );
+    check.disabled = true;
+    for (let word of shuffle(en.split(" "))) {
+      let b = button(
+        pool,
+        word,
+        () => {
+          (b.parentNode === pool ? tray : pool).append(b);
+          check.disabled = !!pool.children.length;
+        },
+        "lilac",
+      );
+    }
+    return true;
+  }
+  if (id === "talk") {
+    tip.textContent =
+      ua + " · Повтори вголос. Кнопка «Вимова» відкриває мікрофон.";
+    button(
+      panel,
+      "Перейти до письма",
+      () =>
+        success(
+          data.oral[en]?.matched ? "Фразу розпізнано" : "Самостійна практика",
+        ),
+      "wide purple",
+    );
+    return true;
+  }
+  if (id === "essay") {
+    $(".speech").textContent = "Напиши власну відповідь";
+    button(
+      panel,
+      "Почати письмо",
+      () =>
+        writeWorkshop(level.band, ua, "episode-" + data.n, () => {
+          close();
+          success("Текст збережено");
+        }),
+      "wide purple",
+    );
+    return true;
+  }
+  return false;
+}
+function writeWorkshop(band, prompt, id, done, example) {
+  if (!open("Письмо · " + band, "Твій текст зберігається автоматично")) return;
+  el(article, "p", prompt);
+  let goal = { A1: 20, A2: 45, B1: 80, B2: 150 }[band];
+  if (id === "episode-47") goal = 180;
+  let area = el(article, "textarea");
+  area.lang = "en";
+  area.rows = 7;
+  area.maxLength = 5000;
+  area.value = data.writing[id] || "";
+  area.placeholder = "Write in English…";
+  const stats = el(article, "small");
+  let feedback = el(article, "div", "", "summary");
+  const update = () => {
+    let text = area.value.trim(),
+      n = tokens(text).length;
+    stats.textContent = n + " слів · орієнтир від " + goal;
+    let notes = [];
+    if (n < goal) notes.push("Розгорни думку конкретним прикладом.");
+    if (text && !/[.!?]$/.test(text))
+      notes.push("Перевір розділовий знак у кінці.");
+    if (/\bi\b/.test(text))
+      notes.push("Займенник I пишеться з великої літери.");
+    if (/\b(he|she|it) (have|do|go)\b/i.test(text))
+      notes.push("Перевір узгодження дієслова з he, she, it.");
+    if (
+      band[0] === "B" &&
+      !/\b(although|because|however|while|if|whereas|since|therefore|despite|but)\b/i.test(
+        text,
+      )
+    )
+      notes.push(
+        "Пов’яжи аргументи за допомогою because, whereas або however.",
+      );
+    if (band === "B2" && !text.includes("\n"))
+      notes.push("Розділи аргументи на абзаци.");
+    feedback.textContent =
+      notes.join(" ") ||
+      "Прочитай відповідь уголос. Чи є в ній приклад і чіткий висновок?";
+    submit.disabled = n < goal;
+  };
+  el(
+    article,
+    "small",
+    "Автоматичні підказки стосуються форми. Перевір зміст, точність і доречність самостійно.",
+  );
+  if (example) {
+    const details = el(article, "details");
+    el(details, "summary", "Приклад відповіді");
+    el(details, "p", example);
+  } else el(article, "p", level.rule, "tip");
+  const submit = button(article, "Завершити письмо", done, "wide purple");
+  area.oninput = () => {
+    data.writing[id] = area.value;
+    save();
+    update();
+  };
+  update();
+}
+function dashboard() {
+  if (!open("Мій курс", "Від перших слів до дискусій")) return;
+  const due = Object.keys(data.schedule).filter(
+    (n) => data.schedule[n].due <= Date.now(),
+  );
+  let matched = Object.values(data.oral).filter((v) => v.matched).length;
+  el(
+    article,
+    "div",
+    "Пройдено епізодів · " +
+      Object.keys(data.scores).length +
+      " / " +
+      levels.length +
+      "<br>Розпізнано фраз · " +
+      matched +
+      "<br>Словникові пари · " +
+      4 * Object.keys(data.pairs || {}).length +
+      " / 192",
+    "summary",
+  );
+  if (Object.keys(data.schedule).length)
+    button(
+      article,
+      due.length ? "Повторити сьогодні · " + due.length : "Додаткова практика",
+      () =>
+        recall(
+          due.length ? due : shuffle(Object.keys(data.schedule)).slice(0, 5),
+        ),
+      "wide purple",
+    );
+  el(
+    article,
+    "p",
+    "Почни з історії або вибери рівень. Контрольна містить 10 питань і письмову роботу. Результати показують засвоєння матеріалу гри.",
+  );
+  for (let [i, c] of checks.entries()) {
+    let startIndex = [0, 6, 18, 30][i],
+      endIndex = [6, 18, 30, 48][i];
+    let count = Object.keys(data.scores).filter(
+      (n) => +n >= startIndex && +n < endIndex,
+    ).length;
+    let card = el(article, "div", "", "entry");
+    el(
+      card,
+      "h2",
+      c.band +
+        " · " +
+        [
+          "Знайомство й дім",
+          "Місто й подорожі",
+          "Несподівані ситуації",
+          "Дискусії та рішення",
+        ][i],
+    );
+    el(
+      card,
+      "small",
+      count +
+        " / " +
+        (endIndex - startIndex) +
+        " епізодів · тест " +
+        (data.assessments[c.band]?.score ?? "—") +
+        " / 10",
+    );
+    let nav = el(card, "div", "", "answers");
+    button(nav, "Історія", () => {
+      let n = startIndex;
+      while (n < endIndex && data.scores[n]) n++;
+      if (n === endIndex) n = startIndex;
+      close();
+      if (n !== data.n || !task) start(n, data.progress[n] || 0);
+    });
+    button(nav, "Контрольна", () => assessment(c));
+    button(nav, "Слова", () => matchWords(startIndex));
+    button(nav, "Письмо", () =>
+      writeWorkshop(
+        c.band,
+        c.prompt,
+        c.band,
+        () => {
+          data.assessments[c.band] = {
+            ...data.assessments[c.band],
+            written: true,
+          };
+          save();
+          dashboard();
+        },
+        c.example,
+      ),
+    );
+  }
+  let drafts = Object.keys(data.writing).filter((k) => data.writing[k]);
+  if (drafts.length) el(article, "h2", "Письмові роботи");
+  for (let k of drafts) {
+    let n = Number(k.split("-")[1]);
+    el(article, "small", levels[n]?.title || k);
+    el(article, "p").textContent = data.writing[k];
+  }
+}
+function matchWords(index) {
+  if (
+    !open("З’єднай пари", levels[index].title + " · " + (index + 1) + " / 48")
+  )
+    return;
+  el(article, "p", "Торкнися англійської фрази, потім її значення.");
+  let board = el(article, "div", "", "pairs");
+  const left = el(board, "div"),
+    right = el(board, "div");
+  let selected,
+    count = 0;
+  for (let [word] of shuffle(lexicon[index]))
+    button(
+      left,
+      word,
+      (e) => {
+        selected?.classList.remove("chosen");
+        selected = e.currentTarget;
+        selected.classList.add("chosen");
+        speak(word, false, true);
+      },
+      "wide lilac",
+    );
+  for (let [word, translation] of shuffle(lexicon[index]))
+    button(
+      right,
+      translation,
+      (e) => {
+        if (!selected) return;
+        const target = e.currentTarget;
+        if (selected.textContent !== word) {
+          target.classList.add("bad");
+          setTimeout(() => target.classList.remove("bad"), 500);
+          return;
+        }
+        target.disabled = selected.disabled = true;
+        target.classList.add("chosen");
+        selected = null;
+        if (++count === 4) {
+          data.pairs ??= {};
+          data.pairs[index] = true;
+          save();
+          if (index + 1 < levels.length)
+            button(
+              article,
+              "Наступні слова",
+              () => matchWords(index + 1),
+              "wide purple",
+            );
+          button(article, "До курсу", dashboard, "wide lilac");
+        }
+      },
+      "wide lilac",
+    );
+}
+function recall(queue) {
+  if (!queue.length) return dashboard();
+  let n = queue[0],
+    entry = levels[n].tasks.find((t) => ["ear", "="].includes(t.id));
+  if (!entry) return recall(queue.slice(1));
+  open("Відтвори з пам’яті", "Повторення · " + queue.length);
+  el(article, "h2", entry.translation || entry.ua);
+  const input = el(article, "input");
+  input.lang = "en";
+  input.placeholder = "English…";
+  const msg = el(article, "p");
+  button(
+    article,
+    "Перевірити",
+    (e) => {
+      const ok = entry.answers.some((a) => norm(a) === norm(input.value));
+      const card = data.schedule[n];
+      if (!ok || card.due <= Date.now()) {
+        card.step = ok ? Math.min(4, card.step + 1) : 0;
+        card.due = Date.now() + [1, 3, 7, 14, 30][card.step] * 86400000;
+      }
+      save();
+      msg.textContent = (ok ? "Правильно! " : "Зразок · ") + entry.answers[0];
+      input.disabled = true;
+      e.currentTarget.disabled = true;
+      button(article, "Далі", () => recall(queue.slice(1)), "wide lilac");
+    },
+    "wide purple",
+  );
+}
+function assessment(c, i = 0, score = 0, errors = []) {
+  open(
+    "Контрольна · " + c.band,
+    i === 10 ? "Результат" : "Запитання " + (i + 1) + " / 10",
+  );
+  if (i === 10) {
+    data.assessments[c.band] = { ...data.assessments[c.band], score };
+    save();
+    el(article, "h1", score + " / 10");
+    errors.forEach((v) => el(article, "p", v, "summary"));
+    button(
+      article,
+      "Письмова робота",
+      () =>
+        writeWorkshop(
+          c.band,
+          c.prompt,
+          c.band,
+          () => {
+            data.assessments[c.band].written = true;
+            save();
+            dashboard();
+          },
+          c.example,
+        ),
+      "wide purple",
+    );
+    button(article, "До курсу", dashboard, "wide lilac");
+    return;
+  }
+  const [q, a, b, d, why] = c.questions[i];
+  el(article, "h2", q);
+  let options = el(article, "div", "", "list");
+  for (let v of shuffle([a, b, d]))
+    button(
+      options,
+      v,
+      () => {
+        for (let item of options.children) item.disabled = true;
+        if (v === a) score++;
+        else errors.push(q + " → " + a);
+        el(
+          article,
+          "p",
+          (v === a ? "Правильно! " : "Правильна відповідь · " + a + ". ") + why,
+          "summary",
+        );
+        button(
+          article,
+          "Далі",
+          () => assessment(c, i + 1, score, errors),
+          "wide purple",
+        );
+      },
+      "wide lilac",
+    );
 }
 start(data.n, data.pos);
 if (!stored) toast("Браузер не дозволяє зберігати прогрес.");
