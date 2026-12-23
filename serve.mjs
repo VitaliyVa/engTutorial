@@ -2,7 +2,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 const files =
-  /^\/(index\.html|style\.css|(course|game|sea)\.js|vendor\/[\w.-]+\.(js|woff2|txt))$/;
+  /^\/((index|tidewords)\.html|(style|life)\.css|(course|game|sea|story|life|world)\.js|vendor\/[\w.-]+\.(js|woff2|txt))$/;
 const types = {
   html: "text/html",
   css: "text/css",
@@ -43,5 +43,7 @@ for (const host of new Set([
         res.end();
       }
     })
-    .listen(8174, host, () => console.log("http://" + host + ":8174/"));
+    .listen(Number(process.env.PORT || 8174), host, () =>
+      console.log("http://" + host + ":" + (process.env.PORT || 8174) + "/"),
+    );
 }

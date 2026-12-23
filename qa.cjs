@@ -14,7 +14,7 @@
       if (["warning", "error"].includes(m.type()))
         console.log(m.text().slice(0, 120));
     });
-    await page.goto("http://127.0.0.1:8174/");
+    await page.goto("http://127.0.0.1:8174/tidewords.html");
     for (let [width, height] of [
       [1024, 768],
       [768, 1024],
