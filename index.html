@@ -1,0 +1,30 @@
+﻿<!doctype html>
+<html lang="uk">
+  <head>
+    <link rel="icon" href="data:," />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#127da5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Tidewords · Англійська на хвилях</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas aria-hidden="true"></canvas>
+    <header>
+      <strong><i data-icon="compass"></i>Tidewords</strong>
+      <nav>
+        <button id="journal"><i data-icon="book"></i>Словник</button
+        ><button id="map"><i data-icon="map"></i>Маршрут</button>
+      </nav>
+    </header>
+    <main id="home"></main>
+    <noscript>Для гри увімкни JavaScript.</noscript>
+    <dialog aria-labelledby="heading"><article></article></dialog>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>
